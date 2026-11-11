@@ -1,0 +1,1 @@
+"""Digital Archive Discovery application."""

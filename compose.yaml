@@ -1,0 +1,63 @@
+name: mcp-ch09-archive
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: archive
+      POSTGRES_USER: archive
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Create a private .env from .env.example}
+    volumes:
+      - archive-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U archive -d archive"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://archive:${POSTGRES_PASSWORD:?Create a private .env from .env.example}@postgres:5432/archive
+      CURSOR_SIGNING_SECRET: ${CURSOR_SIGNING_SECRET:?Generate a private cursor signing secret in .env}
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    ports:
+      - "127.0.0.1:8009:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/v1/health',timeout=3).read()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5182:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  archive-data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${ARCHIVE_SUBNET:-10.253.52.0/24}
